@@ -1,0 +1,11 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.env
+data/uploads/*
+data/faiss/*
+!data/uploads/.gitkeep
+!data/faiss/.gitkeep
