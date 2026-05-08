@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 
 from app.services.extraction import TextSection
@@ -18,20 +19,20 @@ def chunk_sections(sections: list[TextSection], chunk_words: int, overlap_words:
 
     chunks: list[TextChunk] = []
     for section in sections:
-        words = section.text.split()
+        words = list(re.finditer(r"\S+", section.text))
         if not words:
             continue
 
         start = 0
         while start < len(words):
             end = min(start + chunk_words, len(words))
-            text = " ".join(words[start:end]).strip()
+            text = section.text[words[start].start() : words[end - 1].end()].strip()
             if text:
                 chunks.append(
                     TextChunk(
                         text=text,
                         page_number=section.page_number,
-                        token_count=max(1, int(len(text.split()) * 1.3)),
+                        token_count=max(1, int(len(words[start:end]) * 1.3)),
                     )
                 )
             if end == len(words):

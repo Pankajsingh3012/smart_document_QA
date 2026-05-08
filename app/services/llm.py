@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 from openai import APIError, APITimeoutError, OpenAI, RateLimitError
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
@@ -12,10 +14,7 @@ class LLMUnavailableError(Exception):
 
 def build_prompt(question: str, history: list[Message], chunks: list[RetrievedChunk]) -> str:
     history_text = "\n".join(f"{message.role.value}: {message.content}" for message in history[-8:])
-    context_text = "\n\n".join(
-        f"[chunk {item.chunk.id}; page {item.chunk.page_number or 'n/a'}; score {item.score:.3f}]\n{item.chunk.text}"
-        for item in chunks
-    )
+    context_text = build_context_text(chunks)
     return (
         "Conversation history:\n"
         f"{history_text or '(none)'}\n\n"
@@ -25,7 +24,25 @@ def build_prompt(question: str, history: list[Message], chunks: list[RetrievedCh
     )
 
 
+def build_context_text(chunks: list[RetrievedChunk]) -> str:
+    return "\n\n".join(
+        (
+            f"Source [chunk {item.chunk.id}; vector {item.chunk.vector_id}; "
+            f"page {item.chunk.page_number or 'n/a'}; relevance {item.score:.3f}]\n"
+            f"{item.chunk.text}"
+        )
+        for item in chunks
+    )
+
+
 def answer_with_openai(question: str, history: list[Message], chunks: list[RetrievedChunk]) -> str:
+    settings = get_settings()
+    if settings.answer_backend.lower() == "openai":
+        return _answer_with_openai_prompt(question, history, chunks)
+    return _answer_with_dspy(question, history, chunks)
+
+
+def _answer_with_openai_prompt(question: str, history: list[Message], chunks: list[RetrievedChunk]) -> str:
     settings = get_settings()
     if not settings.openai_api_key or settings.openai_api_key == "replace-me":
         raise LLMUnavailableError("OPENAI_API_KEY is not configured.")
@@ -48,6 +65,73 @@ def answer_with_openai(question: str, history: list[Message], chunks: list[Retri
     if answer:
         return answer.strip()
     return "I don't know based on this document."
+
+
+def _answer_with_dspy(question: str, history: list[Message], chunks: list[RetrievedChunk]) -> str:
+    settings = get_settings()
+    if not settings.openai_api_key or settings.openai_api_key == "replace-me":
+        raise LLMUnavailableError("OPENAI_API_KEY is not configured.")
+
+    try:
+        model = _dspy_model_name(settings.dspy_model or settings.openai_model)
+        program = _get_dspy_program(model, settings.openai_api_key, settings.llm_max_output_tokens, _dspy_temperature(model))
+        prediction = program(
+            context=build_context_text(chunks),
+            history=_history_text(history),
+            question=question,
+        )
+    except ImportError as exc:
+        raise LLMUnavailableError("DSPy is not installed. Set ANSWER_BACKEND=openai or install dspy.") from exc
+    except Exception as exc:
+        raise LLMUnavailableError(f"DSPy request failed: {exc}") from exc
+
+    answer = getattr(prediction, "answer", None)
+    if answer:
+        return str(answer).strip()
+    return "I don't know based on this document."
+
+
+def _history_text(history: list[Message]) -> str:
+    if not history:
+        return "(none)"
+    return "\n".join(f"{message.role.value}: {message.content}" for message in history[-8:])
+
+
+def _dspy_model_name(model: str) -> str:
+    if "/" in model:
+        return model
+    return f"openai/{model}"
+
+
+@lru_cache(maxsize=4)
+def _get_dspy_program(model: str, api_key: str, max_tokens: int, temperature: float):
+    import dspy
+
+    class DocumentAnswer(dspy.Signature):
+        """Answer document questions using only the supplied context and conversation history."""
+
+        context: str = dspy.InputField(
+            desc="Retrieved document sources. Each source has a chunk id, page, relevance score, and text."
+        )
+        history: str = dspy.InputField(desc="Recent conversation history. Use it only to resolve follow-up questions.")
+        question: str = dspy.InputField(desc="The user's current question.")
+        answer: str = dspy.OutputField(
+            desc=(
+                "A concise answer grounded only in the context. Cite supporting chunks inline like [chunk 12]. "
+                "If the context does not answer the question, say exactly: I don't know based on this document."
+            )
+        )
+
+    lm = dspy.LM(model, api_key=api_key, max_tokens=max_tokens, temperature=temperature, cache=False)
+    dspy.configure(lm=lm)
+    return dspy.Predict(DocumentAnswer)
+
+
+def _dspy_temperature(model: str) -> float:
+    normalized = model.split("/", 1)[-1].lower()
+    if normalized.startswith("gpt-5"):
+        return 1.0
+    return 0.0
 
 
 @retry(

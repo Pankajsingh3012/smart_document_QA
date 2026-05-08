@@ -30,16 +30,40 @@ def save_document_index(document_id: str, vectors: np.ndarray) -> None:
     faiss.write_index(index, str(path))
 
 
+def delete_document_index(document_id: str) -> None:
+    path = index_path(document_id)
+    if path.exists():
+        path.unlink()
+
+
 def retrieve_chunks(db: Session, document_id: str, query_vector: np.ndarray, top_k: int) -> list[RetrievedChunk]:
+    return retrieve_chunks_with_context(db, document_id, query_vector, top_k, context_window=0, max_chunks=top_k)
+
+
+def retrieve_chunks_with_context(
+    db: Session,
+    document_id: str,
+    query_vector: np.ndarray,
+    top_k: int,
+    context_window: int,
+    max_chunks: int,
+) -> list[RetrievedChunk]:
     path = index_path(document_id)
     if not path.exists():
         return []
 
     index = faiss.read_index(str(path))
     scores, vector_ids = index.search(query_vector.reshape(1, -1).astype("float32"), top_k)
-    wanted_ids = [int(vector_id) for vector_id in vector_ids[0] if vector_id >= 0]
-    if not wanted_ids:
+    matches = [(int(vector_id), float(score)) for score, vector_id in zip(scores[0], vector_ids[0], strict=False) if vector_id >= 0]
+    if not matches:
         return []
+
+    score_by_vector_id = {vector_id: score for vector_id, score in matches}
+    wanted_ids = set(score_by_vector_id)
+    for vector_id, _score in matches:
+        for offset in range(1, context_window + 1):
+            wanted_ids.add(vector_id - offset)
+            wanted_ids.add(vector_id + offset)
 
     chunks = db.scalars(
         select(DocumentChunk).where(
@@ -49,9 +73,14 @@ def retrieve_chunks(db: Session, document_id: str, query_vector: np.ndarray, top
     ).all()
     by_vector_id = {chunk.vector_id: chunk for chunk in chunks}
 
-    results: list[RetrievedChunk] = []
-    for score, vector_id in zip(scores[0], vector_ids[0], strict=False):
-        chunk = by_vector_id.get(int(vector_id))
-        if chunk:
-            results.append(RetrievedChunk(chunk=chunk, score=float(score)))
+    ordered_ids: list[int] = []
+    for vector_id, _score in matches:
+        for neighbor_id in range(vector_id - context_window, vector_id + context_window + 1):
+            if neighbor_id in by_vector_id and neighbor_id not in ordered_ids:
+                ordered_ids.append(neighbor_id)
+
+    results = [
+        RetrievedChunk(chunk=by_vector_id[vector_id], score=score_by_vector_id.get(vector_id, 0.0))
+        for vector_id in ordered_ids[:max_chunks]
+    ]
     return results

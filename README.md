@@ -11,6 +11,7 @@ I could not create a public deployment from this local workspace because hosting
 ## What It Does
 
 - Accepts PDF and DOCX uploads at `POST /documents`
+- Reads normal PDFs with embedded text and can use OpenAI vision OCR for scanned/image-only PDF pages
 - Processes uploads in Celery so large documents do not block API requests
 - Extracts text, chunks it with overlap, embeds chunks with Sentence Transformers, and stores a FAISS index per document
 - Stores document metadata, chunk text, conversations, and messages in PostgreSQL via SQLAlchemy
@@ -116,6 +117,10 @@ See `.env.example` for the full list. The most important values are:
 
 - `OPENAI_API_KEY`
 - `OPENAI_MODEL`
+- `PDF_VISION_OCR_ENABLED`
+- `PDF_VISION_OCR_MODEL`
+- `PDF_VISION_OCR_MIN_TEXT_CHARS`
+- `PDF_VISION_OCR_MAX_OUTPUT_TOKENS`
 - `DATABASE_URL`
 - `CELERY_BROKER_URL`
 - `CELERY_RESULT_BACKEND`

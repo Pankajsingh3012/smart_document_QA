@@ -12,6 +12,7 @@ from app.models.document import Document, DocumentStatus
 from app.schemas.documents import DocumentRead, DocumentStatusRead, QuestionRequest, QuestionResponse, SourceChunk
 from app.services.llm import LLMUnavailableError
 from app.services.qa import answer_question, get_or_create_conversation
+from app.services.vector_store import delete_document_index
 from app.worker.tasks import process_document
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -48,7 +49,15 @@ async def upload_document(file: UploadFile = File(...), db: Session = Depends(ge
     db.commit()
     db.refresh(document)
 
-    task = process_document.delay(document.id)
+    try:
+        task = process_document.delay(document.id)
+    except Exception as exc:
+        document.status = DocumentStatus.failed
+        document.progress = 100
+        document.error_message = f"Could not enqueue processing task: {exc}"
+        db.commit()
+        raise HTTPException(status_code=503, detail="Document processing queue is unavailable.") from exc
+
     document.task_id = task.id
     db.commit()
     db.refresh(document)
@@ -68,6 +77,24 @@ def get_document(document_id: str, db: Session = Depends(get_db)) -> Document:
 @router.get("/{document_id}/status", response_model=DocumentStatusRead)
 def get_document_status(document_id: str, db: Session = Depends(get_db)) -> Document:
     return _get_document_or_404(db, document_id)
+
+
+@router.delete("/{document_id}")
+def delete_document(document_id: str, db: Session = Depends(get_db)) -> dict[str, bool]:
+    document = _get_document_or_404(db, document_id)
+    if document.status in {DocumentStatus.queued, DocumentStatus.processing}:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Document is {document.status.value}; delete it after processing finishes.",
+        )
+
+    storage_path = Path(document.storage_path)
+    db.delete(document)
+    db.commit()
+
+    _delete_uploaded_file(storage_path)
+    delete_document_index(document_id)
+    return {"deleted": True}
 
 
 @router.post("/{document_id}/questions", response_model=QuestionResponse)
@@ -112,6 +139,19 @@ def _get_document_or_404(db: Session, document_id: str) -> Document:
 def _safe_filename(filename: str) -> str:
     value = re.sub(r"[^A-Za-z0-9._-]+", "_", filename).strip("._")
     return value or "document"
+
+
+def _delete_uploaded_file(storage_path: Path) -> None:
+    try:
+        resolved_upload_dir = get_settings().upload_dir.resolve()
+        resolved_path = storage_path.resolve()
+    except OSError:
+        return
+
+    if not resolved_path.is_relative_to(resolved_upload_dir):
+        return
+    if resolved_path.is_file():
+        resolved_path.unlink()
 
 
 def _preview(text: str) -> str:

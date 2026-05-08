@@ -9,6 +9,7 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 revision: str = "20260505_0001"
 down_revision: str | None = None
@@ -17,10 +18,19 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    document_status = sa.Enum("queued", "processing", "completed", "failed", name="document_status")
-    message_role = sa.Enum("user", "assistant", name="message_role")
+    document_status = postgresql.ENUM("queued", "processing", "completed", "failed", name="document_status")
+    message_role = postgresql.ENUM("user", "assistant", name="message_role")
     document_status.create(op.get_bind(), checkfirst=True)
     message_role.create(op.get_bind(), checkfirst=True)
+    document_status = postgresql.ENUM(
+        "queued",
+        "processing",
+        "completed",
+        "failed",
+        name="document_status",
+        create_type=False,
+    )
+    message_role = postgresql.ENUM("user", "assistant", name="message_role", create_type=False)
 
     op.create_table(
         "documents",
