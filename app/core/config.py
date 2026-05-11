@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     answer_backend: str = "dspy"
     dspy_model: str | None = None
     llm_max_output_tokens: int = 700
+    opencode_api_key: str | None = None
+    opencode_base_url: str = "https://opencode.ai/zen/go/v1"
+    opencode_model: str = "deepseek-v4-flash"
+    opencode_fallback_enabled: bool = True
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

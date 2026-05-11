@@ -21,6 +21,14 @@ services:
       UPLOAD_DIR: /app/data/uploads
       FAISS_DIR: /app/data/faiss
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-100}
+      ANSWER_BACKEND: ${ANSWER_BACKEND:-openai}
+      LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-500}
+      RETRIEVAL_TOP_K: ${RETRIEVAL_TOP_K:-3}
+      MAX_CONTEXT_CHUNKS: ${MAX_CONTEXT_CHUNKS:-4}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      OPENCODE_BASE_URL: ${OPENCODE_BASE_URL:-https://opencode.ai/zen/go/v1}
+      OPENCODE_MODEL: ${OPENCODE_MODEL:-deepseek-v4-flash}
+      OPENCODE_FALLBACK_ENABLED: ${OPENCODE_FALLBACK_ENABLED:-true}
     ports:
       - "8000:8000"
     volumes:
@@ -53,6 +61,14 @@ services:
       UPLOAD_DIR: /app/data/uploads
       FAISS_DIR: /app/data/faiss
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-100}
+      ANSWER_BACKEND: ${ANSWER_BACKEND:-openai}
+      LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-500}
+      RETRIEVAL_TOP_K: ${RETRIEVAL_TOP_K:-3}
+      MAX_CONTEXT_CHUNKS: ${MAX_CONTEXT_CHUNKS:-4}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      OPENCODE_BASE_URL: ${OPENCODE_BASE_URL:-https://opencode.ai/zen/go/v1}
+      OPENCODE_MODEL: ${OPENCODE_MODEL:-deepseek-v4-flash}
+      OPENCODE_FALLBACK_ENABLED: ${OPENCODE_FALLBACK_ENABLED:-true}
     volumes:
       - ./data:/app/data
     depends_on:
